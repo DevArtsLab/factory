@@ -68,4 +68,4 @@ Per baseline, weighted equally [owner]:
 
 1. Whose issue text should be able to reach stations in practice: owner-only, org members, or anyone on public repos? Can an issue be edited after labeling (TOCTOU)?
 2. Does the baseline apply unchanged, or is A5 ruled out for factory (single-user Mac)?
-3. The secrets layer is `DevArtsLab/vault` + `DevArtsLab/registry` (infra, self-hosted Infisical) — include in scope?
+3. The secrets layer is `DevArtsLab/vault` + `DevArtsLab/registry` (infra, macOS Keychain) — include in scope?
