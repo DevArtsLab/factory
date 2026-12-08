@@ -41,3 +41,7 @@ Requires: Node 24.x (runs `.ts` natively via type stripping — keep to erasable
 - The implementer pushes `factory/<type>-<slug>` branches with plain git; the orchestrator verifies the branch exists on the remote before reviewing, and opens the draft PR itself with `gh pr create --draft`.
 - Sessions have full local shell access (no sandbox). Safety is enforced twice: prompts state the rules, and `permissionAllowed` in `src/acp.ts` enforces them at the ACP layer — pushes must name a `factory/*` branch (never force, never `main`/`master`), remote rewrites and `git config user.*` are denied outright. Plus orchestrator checks: validated branch names verified against the remote before review.
 - Station timeouts: 30 minutes per `session/prompt` in `src/acp.ts`.
+
+## Verification
+
+- Full local check: `make check`
