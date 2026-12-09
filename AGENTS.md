@@ -31,7 +31,7 @@ pnpm fix                                   # ultracite auto-fix
 pnpm validate                              # check + typecheck
 ```
 
-Requires: Node 24.x (runs `.ts` natively via type stripping — keep to erasable syntax only, `erasableSyntaxOnly` is on), `devin` CLI on PATH (`DEVIN_BIN` overrides), `gh` authenticated, and git ssh access to the target repository.
+Requires: Node per `engines` in package.json (runs `.ts` natively via type stripping — keep to erasable syntax only, `erasableSyntaxOnly` is on), `devin` CLI on PATH (`DEVIN_BIN` overrides), `gh` authenticated, and git ssh access to the target repository.
 
 ## Conventions
 
