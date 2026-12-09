@@ -11,7 +11,8 @@ import {
   withRepoLock,
 } from "./git.ts";
 import { startServer } from "./intake/server.ts";
-import { type PipelineReport, runPipeline } from "./pipeline.ts";
+import type { PipelineReport } from "./pipeline.ts";
+import { runPipeline } from "./pipeline.ts";
 
 // factory — drive the four-station pipeline with local `devin acp` sessions.
 //
