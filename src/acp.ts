@@ -18,6 +18,33 @@ const DEVIN_BIN =
 const CREDENTIALS =
   process.env.DEVIN_CREDENTIALS ??
   path.join(os.homedir(), ".local", "share", "devin", "credentials.toml");
+const MODEL_POLICY =
+  process.env.DEVIN_MODEL_POLICY ??
+  path.join(os.homedir(), ".config", "devin", "model-policy.json");
+
+const acpSessionConfig = (): ReadonlyArray<readonly [string, string]> => {
+  try {
+    const acp = JSON.parse(fs.readFileSync(MODEL_POLICY, "utf8"))?.acp;
+    const keys = ["model", "thought_level", "speed"];
+    if (typeof acp?.model !== "string") {
+      return [];
+    }
+    return keys
+      .filter((key) => typeof acp[key] === "string")
+      .map((key) => [key, acp[key]] as const);
+  } catch {
+    return [];
+  }
+};
+
+const modelPolicyArgs = (): string[] => {
+  try {
+    const alias = JSON.parse(fs.readFileSync(MODEL_POLICY, "utf8"))?.alias;
+    return typeof alias === "string" ? ["--model", alias] : [];
+  } catch {
+    return [];
+  }
+};
 
 const apiKey = (): string => {
   if (process.env.DEVIN_API_KEY) {
@@ -122,7 +149,7 @@ export class DevinSession {
   }
 
   private async spawn(cwd: string): Promise<void> {
-    this.child = spawn(DEVIN_BIN, ["acp"], {
+    this.child = spawn(DEVIN_BIN, ["acp", ...modelPolicyArgs()], {
       env: { ...process.env },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -157,7 +184,20 @@ export class DevinSession {
       mcpServers: [],
     })) as { sessionId: string };
     this.sessionId = created.sessionId;
+    await this.enforceSessionConfig();
     this.onLog(`[acp] session ${this.sessionId}`);
+  }
+
+  private async enforceSessionConfig(): Promise<void> {
+    await Promise.all(
+      acpSessionConfig().map(([configId, value]) =>
+        this.call("session/set_config_option", {
+          sessionId: this.sessionId,
+          configId,
+          value,
+        })
+      )
+    );
   }
 
   /** Send a prompt and resolve with the full reply when the turn ends. */

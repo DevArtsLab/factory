@@ -9,7 +9,7 @@ const run = promisify(execFile);
 const BRANCH_PATTERN = /^factory\/[a-zA-Z0-9._/-]+$/u;
 const PROTECTED_BRANCH = /^(?:main|master)$/u;
 const ORIGIN_PREFIX = /^origin\//u;
-const REMOTE_REPO_PATTERN =
+export const REMOTE_REPO_PATTERN =
   /github\.com[:/](?<repo>[^/]+\/[^/.]+?)(?:\.git)?$/u;
 
 export const git = async (args: string[], cwd: string): Promise<string> => {

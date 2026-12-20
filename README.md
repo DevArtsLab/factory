@@ -34,19 +34,22 @@ Prereqs:
 
 ## Webhook intake
 
-An always-on daemon can trigger runs straight from GitHub: labeling an issue `factory` on any repo that sends its `issues` webhook here spawns `factory run --issue <n> --repo <owner>/<repo>`.
+An always-on daemon can trigger runs straight from GitHub: labeling an issue `factory` on an allowed repo that sends its `issues` webhook here spawns `factory run --issue <n> --repo <owner>/<repo>`.
 
 ```bash
 export FACTORY_WEBHOOK_SECRET=<shared secret>   # required
 export FACTORY_INTAKE_PORT=3210                  # optional, default 3210
+export FACTORY_ALLOWED_REPOS=owner/a,owner/b     # optional, default: this checkout's origin
 pnpm factory intake
 ```
 
 `POST /webhook` behavior:
 
 - Verifies `X-Hub-Signature-256` against the secret, then spawns a detached run for `issues` events with `action: "labeled"` and label `factory`.
-- Each run logs to `.factory/runs/intake-<n>.log`; an issue already in-flight is deduplicated (in-memory — a daemon restart can re-trigger on a redelivery).
+- Rejects repos outside `FACTORY_ALLOWED_REPOS` (`403`), malformed issue numbers or repo names (`400`), and deliveries past the run cap (`429`, `FACTORY_INTAKE_MAX_RUNS`, default 4).
+- Each run logs to `.factory/runs/intake-<repo>-<n>.log`; an issue already in-flight is deduplicated (in-memory — a daemon restart can re-trigger on a redelivery).
 - If the run cannot be launched (log unwritable, spawn error) the webhook answers `500`, so the delivery stays failed in GitHub and can be redelivered.
+- The webhook secret is removed from every spawned run's environment — station processes never see it.
 - Concurrent runs are safe: each gets its own `.factory/runs/<ts>-<id>/` directory, and clone/fetch/worktree setup on a target repo's cache clone is serialized by a cross-process lock (`.factory/repos/<owner>__<name>.lock`).
 - `GET /health` returns `{"ok": true}`.
 

@@ -37,8 +37,9 @@ src/
                           # verifyRemoteBranch, defaultBranch, issueText, openDraftPr, originRepo
   brain.ts                # factory brain: per-repo markdown at .factory/brain/<repo>.md; FACTORY_BRAIN=off disables
   intake/
-    server.ts             # webhook daemon: HMAC-SHA256 verify (timing-safe), 1 MiB cap, issues/labeled/factory filter,
-                          # in-memory dedupe, detached spawn of cli.ts run, optional issue comment on exit, GET /health
+    server.ts             # webhook daemon: HMAC-SHA256 verify (timing-safe), 256 KiB cap, repo allowlist,
+                          # issues/labeled/factory filter, in-memory dedupe + max-runs cap, detached spawn of
+                          # cli.ts run (webhook secret stripped), optional issue comment on exit, GET /health
 prompts/
   classifier.md           # triage procedure: classify, or stop with clarifying questions
   analyst.md              # planning procedure: problem statement, approach, plan, acceptance criteria, test strategy
@@ -48,9 +49,9 @@ prompts/
 .factory/ (gitignored)
   repos/<owner>__<name>/      # per-target cache clone (fetch-only; client projects never share a checkout)
   repos/<owner>__<name>.lock  # cross-process mutex on the cache clone
-  runs/<ts>-<id>/repo         # per-run isolated worktree detached at the default branch's tip
+  runs/<ts>-<id>/repo         # per-run isolated worktree detached at the default branch's tip (removed at run end)
   runs/<ts>-<id>/artifacts/   # station handoff documents (real files; paths injected into prompts)
-  runs/intake-<n>.log         # intake-spawned run logs
+  runs/intake-<repo>-<n>.log  # intake-spawned run logs
   brain/<owner>__<name>.md    # durable per-repo notes, one line appended per run
 ```
 
@@ -73,7 +74,7 @@ prompts/
 ## Data flow
 
 1. **CLI intake (`--text` / `--issue`):** `cli.ts` resolves the work item (literal text, or `gh issue view` output formatted as title + body + url), resolves the target repo (`--repo` or this checkout's origin), and prepares `.factory/runs/<ts>-<id>/` with a worktree detached at the default branch.
-2. **Webhook intake (`factory` label):** `POST /webhook` verifies `X-Hub-Signature-256` (HMAC-SHA256, timing-safe compare, 1 MiB cap), keeps only `issues` events with `action: "labeled"` and label `factory`, dedupes `repo#issue` in-flight, and spawns a detached `cli.ts run --issue <n> --repo <full_name>` logging to `.factory/runs/intake-<n>.log`. A launch failure answers `500` so GitHub keeps the delivery failed and redeliverable.
+2. **Webhook intake (`factory` label):** `POST /webhook` verifies `X-Hub-Signature-256` (HMAC-SHA256, timing-safe compare, 256 KiB cap, at most 8 concurrent reads), keeps only `issues` events with `action: "labeled"` and label `factory`, validates `issue.number` and `repository.full_name`, rejects repos outside `FACTORY_ALLOWED_REPOS` (default: this checkout's origin), dedupes `repo#issue` in-flight, caps concurrent runs at `FACTORY_INTAKE_MAX_RUNS` (default 4, extras answer 429), and spawns a detached `cli.ts run --issue <n> --repo <full_name>` with `FACTORY_WEBHOOK_SECRET` removed from the child env, logging to `.factory/runs/intake-<repo>-<n>.log`. A launch failure answers `500` so GitHub keeps the delivery failed and redeliverable.
 3. **The pipeline itself:** `runPipeline` sends each station a self-contained prompt (procedure file + artifacts dir + brain + work item + prior outputs + output contract). Classifier output decides proceed-or-clarify; analyst plans; implementer pushes; the orchestrator verifies the claimed branch on the remote before review; reviewer judges criteria; `request_changes` loops back to the implementer at most `maxCycles` (2) times.
 4. **Delivery:** on `approve`, `cli.ts` builds the PR title/body from classification + analysis + review and calls `gh pr create --draft --base <default> --head <factory/*>` (`--no-pr` skips). Every run ends by appending a one-line brain entry and printing the JSON report to stdout.
 5. **Handoff artifacts:** a station that needs to pass a long document writes it in `artifactsDir` (absolute path injected into its prompt) and returns the filename in `artifact_id`; the orchestrator relays the filename to later stations in their input text. Unlike the eve variant there is no id validation — the path is local and sandboxed by convention, not enforced.
@@ -88,25 +89,25 @@ prompts/
 
 ## External integrations
 
-| Integration    | Purpose                                               | Method                                                                                                                                                                     |
-| -------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Devin (ACP)    | All station compute                                   | `devin acp` stdio JSON-RPC (`DEVIN_BIN` overrides the binary path); sessions per station, no MCPs                                                                          |
-| GitHub         | Issue intake, branches, draft PRs, webhook deliveries | `git` over ssh + `gh` CLI (`gh issue view`, `gh pr create`, `gh issue comment`)                                                                                            |
-| Webhook daemon | Label intake                                          | `pnpm factory intake`; `POST /webhook` + `GET /health`; env `FACTORY_WEBHOOK_SECRET` (required), `FACTORY_INTAKE_PORT`, `FACTORY_INTAKE_DRY_RUN`, `FACTORY_INTAKE_COMMENT` |
+| Integration    | Purpose                                               | Method                                                                                                                                                                                                                         |
+| -------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Devin (ACP)    | All station compute                                   | `devin acp` stdio JSON-RPC (`DEVIN_BIN` overrides the binary path); sessions per station, no MCPs                                                                                                                              |
+| GitHub         | Issue intake, branches, draft PRs, webhook deliveries | `git` over ssh + `gh` CLI (`gh issue view`, `gh pr create`, `gh issue comment`)                                                                                                                                                |
+| Webhook daemon | Label intake                                          | `pnpm factory intake`; `POST /webhook` + `GET /health`; env `FACTORY_WEBHOOK_SECRET` (required), `FACTORY_INTAKE_PORT`, `FACTORY_ALLOWED_REPOS`, `FACTORY_INTAKE_MAX_RUNS`, `FACTORY_INTAKE_DRY_RUN`, `FACTORY_INTAKE_COMMENT` |
 
 ## Deployment & infrastructure
 
 - **Platform:** the owner's machine. The orchestrator is `node src/cli.ts` (Node per `engines`, native `.ts` type stripping); the intake daemon is the same binary with `factory intake`.
 - **Ingress:** the daemon binds `FACTORY_INTAKE_PORT` (3210); production exposure is via a tunnel to the GitHub webhook (details tracked in private lab records).
 - **Environment:** `FACTORY_WEBHOOK_SECRET` (required), `DEVIN_API_KEY` or credentials.toml, optional `DEVIN_BIN`, `DEVIN_CREDENTIALS`, `FACTORY_BRAIN=off|file` (default `file`), intake flags above.
-- **Concurrency:** runs never share state — each gets a fresh worktree and artifacts dir; clone/fetch/worktree setup on a repo's cache clone serializes behind the `.lock` mkdir mutex with stale-pid cleanup (15-min wait cap).
+- **Concurrency:** intake admits at most `FACTORY_INTAKE_MAX_RUNS` concurrent runs (extras answer 429); runs never share state — each gets a fresh worktree (removed at run end) and artifacts dir; clone/fetch/worktree setup on a repo's cache clone serializes behind the `.lock` mkdir mutex with stale-pid cleanup (15-min wait cap).
 
 ## Security considerations
 
 - **Two-layer enforcement on git ops.** Prompts state the rules (advisory); `permissionAllowed` in `src/acp.ts` enforces them at the ACP layer: pushes must name `factory/*`, never force/delete, never touch main/master; remote rewrites and `git config user.*` are denied outright. The orchestrator independently re-validates the implementer's claimed branch (`^factory/[a-zA-Z0-9._/-]+$`, not main/master) against the remote before review.
 - **Draft PRs are the ceiling.** Only `gh pr create --draft` exists; there is no merge path in the tool surface at all.
 - **Untrusted input reaches owner-credentialed sessions.** Issue titles/bodies are pasted verbatim into station prompts, and stations run with full local shell access under the owner's env (Devin key, `gh` token, ssh key). That is the dominant trust boundary.
-- **Webhook auth is HMAC-only.** Signature + event/action/label filter + body cap + dedupe; no rate limiting, no labeler-permission check (the eve variant verified the labeler's repo permission — this variant does not, an open gap).
+- **Webhook auth is HMAC + allowlist.** Signature, event/action/label filter, repo allowlist (`FACTORY_ALLOWED_REPOS`, default origin), 256 KiB body cap, bounded concurrent reads and runs, request timeouts, dedupe. The webhook secret never reaches spawned runs or station processes. Open gap: no labeler-permission check (the eve variant verified the labeler's repo permission — this variant does not).
 - **Stations inherit nothing, intentionally.** Fresh `devin acp` process and session per station limits cross-station contamination; the shared write surface is the brain, whose only writes are orchestrator-side one-line entries.
 - **Station isolation is convention, not sandboxing.** Sessions have full host shell access; there is no Vercel-Sandbox equivalent. Run artifacts stay in `.factory/` by prompt rule, not by enforcement.
 - **Timeout bound:** 30 minutes per `session/prompt` in `acp.ts`; a stalled station rejects rather than hanging the run.
