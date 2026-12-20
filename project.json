@@ -1,0 +1,4 @@
+{
+  "slug": "factory",
+  "secrets": ["factory/local/FACTORY_WEBHOOK_SECRET"]
+}
