@@ -4,7 +4,7 @@ name: conflict-watch
 on:
   push:
   pull_request:
-    types: [ opened, synchronize, reopened, ready_for_review ]
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
