@@ -3,12 +3,12 @@ name: auto-merge-on-approve
 
 on:
   pull_request_review:
-    types: [submitted]
+    types: [ submitted ]
   check_run:
-    types: [completed]
+    types: [ completed ]
   workflow_run:
-    types: [completed]
-    workflows: [ci]
+    types: [ completed ]
+    workflows: [ ci ]
 
 permissions: {}
 
