@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DevinSession } from "./acp.ts";
 import { defaultBranch, fetchBranch, verifyRemoteBranch } from "./git.ts";
+import { recordCall } from "./telemetry.ts";
 
 const PROMPTS_DIR = path.resolve(import.meta.dirname, "..", "prompts");
 
@@ -163,14 +164,30 @@ export const runStation = async (
     OUTPUT_CONTRACT(name);
   log(`[station:${name}] starting devin session`);
   const session = await DevinSession.start(opts.workdir, log);
+  const t0 = Date.now();
+  const feature = `factory:${name}`;
   try {
     const result = await session.prompt(message);
+    recordCall({
+      feature,
+      customer: session.id ?? null,
+      latencyMs: Date.now() - t0,
+    });
     const data = extractJson(result.text);
     validate(name, data);
     log(
       `[station:${name}] done (${result.tools.length} tools, stop=${result.stopReason ?? "?"})`
     );
     return data;
+  } catch (error) {
+    recordCall({
+      error: error instanceof Error ? error.message : String(error),
+      feature,
+      customer: session.id ?? null,
+      latencyMs: Date.now() - t0,
+      status: "error",
+    });
+    throw error;
   } finally {
     session.close();
   }
