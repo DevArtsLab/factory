@@ -34,7 +34,9 @@ CREATE INDEX IF NOT EXISTS idx_calls_feature_ts ON ai_calls(feature, ts);
 export const ledgerPath = (): string => {
   const override = process.env.AI_COSTS_DB;
   if (override) {
-    return override;
+    return override === "~" || override.startsWith("~/")
+      ? join(homedir(), override.slice(2))
+      : override;
   }
   const stateRoot =
     process.env.XDG_STATE_HOME ??

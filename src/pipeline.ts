@@ -164,6 +164,7 @@ export const runStation = async (
     OUTPUT_CONTRACT(name);
   log(`[station:${name}] starting devin session`);
   const session = await DevinSession.start(opts.workdir, log);
+  const sessionId = session.id ?? null;
   const t0 = Date.now();
   const feature = `factory:${name}`;
   try {
@@ -172,7 +173,7 @@ export const runStation = async (
     validate(name, data);
     recordCall({
       feature,
-      customer: session.id ?? null,
+      customer: sessionId,
       latencyMs: Date.now() - t0,
     });
     log(
@@ -183,7 +184,7 @@ export const runStation = async (
     recordCall({
       error: error instanceof Error ? error.message : String(error),
       feature,
-      customer: session.id ?? null,
+      customer: sessionId,
       latencyMs: Date.now() - t0,
       status: "error",
     });
