@@ -168,13 +168,13 @@ export const runStation = async (
   const feature = `factory:${name}`;
   try {
     const result = await session.prompt(message);
+    const data = extractJson(result.text);
+    validate(name, data);
     recordCall({
       feature,
       customer: session.id ?? null,
       latencyMs: Date.now() - t0,
     });
-    const data = extractJson(result.text);
-    validate(name, data);
     log(
       `[station:${name}] done (${result.tools.length} tools, stop=${result.stopReason ?? "?"})`
     );
