@@ -41,6 +41,7 @@ Requires: Node per `engines` in package.json (runs `.ts` natively via type strip
 - The implementer pushes `factory/<type>-<slug>` branches with plain git; the orchestrator verifies the branch exists on the remote before reviewing, and opens the draft PR itself with `gh pr create --draft`.
 - Sessions have full local shell access (no sandbox). Safety is enforced twice: prompts state the rules, and `permissionAllowed` in `src/acp.ts` enforces them at the ACP layer — pushes must name a `factory/*` branch (never force, never `main`/`master`), remote rewrites and `git config user.*` are denied outright. Plus orchestrator checks: validated branch names verified against the remote before review.
 - Station timeouts: 30 minutes per `session/prompt` in `src/acp.ts`.
+- Every station prompt writes one row to the shared ai-costs ledger (`src/telemetry.ts`, `$AI_COSTS_DB`, contract in `foundation/reference/ai-cost-telemetry-contract.md`); telemetry never fails a run.
 
 ## Verification
 
