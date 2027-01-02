@@ -92,6 +92,10 @@ export class DevinSession {
   private requestId = 0;
   private readonly pending = new Map<number, PendingCall>();
   private sessionId?: string;
+
+  get id(): string | undefined {
+    return this.sessionId;
+  }
   private assistantText = "";
   private readonly toolNames: string[] = [];
   private readonly seenTools = new Set<string>();
